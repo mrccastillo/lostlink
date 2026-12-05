@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AdminIcon } from "@/components/admin-icon";
 import { ArrowUpRight } from "@/components/icons";
-import type { AdminQueue } from "@/features/admin/navigation";
+import { completedReturnsView, type AdminQueue } from "@/features/admin/navigation";
 import { queueDefinition, queueStates, readQueue } from "@/features/admin/cases";
 import { CaseTime, pageLink, queryValue } from "./case-navigation";
 
@@ -18,24 +18,33 @@ const emptyDescriptions = {
   pickups: "Approved claims appear here until the physical handoff is recorded.",
 };
 
-async function QueueContents({ queue, searchParams }: {
+async function QueueContents({ queue, label, searchParams }: {
   queue: AdminQueue;
+  label: string;
   searchParams: PageProps<"/admin/[queue]">["searchParams"];
 }) {
   const query = await searchParams;
   const states = queueStates[queue];
   const state = queryValue(query.status) ?? states[0];
+  const completed = queue === "claims" && state === completedReturnsView.status;
   const cursor = queryValue(query.cursor);
   const first = "/admin/" + queue;
   const result = await readQueue(queue, state, cursor);
   const emptyDescription = cursor
     ? "There are no more records on this page. Return to the first page to see the latest."
+    : completed ? "Items appear here when staff record the physical handoff."
     : state === "pending" || queue === "pickups"
       ? emptyDescriptions[queue]
       : `Records marked ${state} will appear in this view.`;
   return <>
+    <header className="discover-heading">
+      <div>
+        <h1>{completed ? completedReturnsView.label : label}</h1>
+        <p>{completed ? "Review items handed back to their owners." : queueDescriptions[queue]}</p>
+      </div>
+    </header>
     {states.length > 1 && <nav className="case-tabs" aria-label="Filter by status">{states.map(status =>
-      <Link key={status} aria-current={status === state ? "page" : undefined} href={pageLink(first, { status })}>{status}</Link>)}</nav>}
+      <Link key={status} aria-current={status === state ? "page" : undefined} href={pageLink(first, { status })}>{status === completedReturnsView.status ? completedReturnsView.label : status}</Link>)}</nav>}
     {result.items.length ? <ul className={queue === "reports" ? "report-queue-grid" : "case-list"}>{result.items.map(row => row.kind === "report" ?
       <li className="report-tile" key={row.id}>
         <div className="report-tile-cover">
@@ -52,12 +61,12 @@ async function QueueContents({ queue, searchParams }: {
       <li key={row.id}>
         <div className="case-row-icon"><AdminIcon name={queue} /></div>
         <div className="case-row-copy"><Link href={first + "/" + row.id}>{row.title}</Link><p>{row.detail}</p></div>
-        <CaseTime date={row.date} />
+        <CaseTime date={row.date} prefix={completed ? "Claim submitted " : undefined} />
         <ArrowUpRight />
       </li>)}</ul>
       : <div className="discover-empty case-empty">
           <AdminIcon name={queue} />
-          <h2>{queue === "pickups" ? "No pickups waiting" : `No ${state} ${queue}`}</h2>
+          <h2>{completed ? "No completed returns yet" : queue === "pickups" ? "No pickups waiting" : `No ${state} ${queue}`}</h2>
           <p>{emptyDescription}</p>
         </div>}
     <nav aria-label="Queue pages" className="case-pages">
@@ -69,15 +78,7 @@ async function QueueContents({ queue, searchParams }: {
 
 export default async function QueuePage({ params, searchParams }: PageProps<"/admin/[queue]">) {
   const queue = queueDefinition((await params).queue);
-  return <>
-    <header className="discover-heading">
-      <div>
-        <h1>{queue.label}</h1>
-        <p>{queueDescriptions[queue.key]}</p>
-      </div>
-    </header>
-    <Suspense fallback={<p role="status">Loading cases…</p>}>
-      <QueueContents queue={queue.key} searchParams={searchParams} />
-    </Suspense>
-  </>;
+  return <Suspense fallback={<p role="status">Loading cases…</p>}>
+    <QueueContents queue={queue.key} label={queue.label} searchParams={searchParams} />
+  </Suspense>;
 }

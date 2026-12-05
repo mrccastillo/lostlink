@@ -7,14 +7,14 @@ import { decideCase } from "@/features/admin/decision-actions";
 
 const labels = {
   publish: "Publish report", hide: "Hide report", approve: "Approve and reserve",
-  reject: "Reject claim", handoff: "Record physical handoff", cancel: "Cancel reservation",
+  reject: "Reject claim", reopen: "Undo rejection", handoff: "Record physical handoff", cancel: "Cancel reservation",
 };
 export type CaseAction = keyof typeof labels;
 type Props = {
   actions: CaseAction[]; entityId: string; expected: string; title: string;
-  claimant?: string; originalTitle?: string; media: string[];
+  claimant?: string; originalTitle?: string; rejectionId?: string; evidenceVersion?: string; media: string[];
 };
-export function DecisionForm({ actions, entityId, expected, title, claimant, originalTitle, media }: Props) {
+export function DecisionForm({ actions, entityId, expected, title, claimant, originalTitle, rejectionId, evidenceVersion, media }: Props) {
   const router = useRouter();
   const [selected, select] = useState<CaseAction | null>(null);
   const [reason, setReason] = useState("");
@@ -40,6 +40,7 @@ export function DecisionForm({ actions, entityId, expected, title, claimant, ori
       <form action={submit} className="decision-form">
         <input type="hidden" name="entityId" value={entityId} />
         <input type="hidden" name="expected" value={expected} />
+        {evidenceVersion && <input type="hidden" name="evidenceVersion" value={evidenceVersion} />}
         {reportDecision ? <input type="hidden" name="action" value={action ?? ""} /> : <fieldset disabled={pending}><legend>Choose a decision</legend>
           {actions.map(value => <label key={value}><input type="radio" required name="action" value={value}
             checked={action === value} onChange={() => select(value)} /> {labels[value]}</label>)}
@@ -50,6 +51,10 @@ export function DecisionForm({ actions, entityId, expected, title, claimant, ori
             {media.length ? `Publishing makes this report and ${media.length === 1 ? "its attachment" : "all " + media.length + " attachments"} visible to members.` : "Publishing makes this report visible to members."}
             {" "}Check for contact details and private identifiers before confirming.
           </p>}
+          {action === "reopen" && <>
+            <input type="hidden" name="rejectionId" value={rejectionId ?? ""} />
+            <p>This puts the claim back into pending review with its original evidence. Approval is a separate decision.</p>
+          </>}
           <label>Decision reason{(action === "publish" || action === "handoff") && " (optional)"}
             <textarea name="reason" maxLength={1500} required={action !== "publish" && action !== "handoff"} value={reason} onChange={e => setReason(e.target.value)} />
           </label>

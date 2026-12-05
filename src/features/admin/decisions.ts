@@ -5,24 +5,25 @@ import { canAccessAdmin, type AccountAccess } from "@/lib/auth/policy";
 import type { Report } from "@/lib/reports/service";
 
 const organization = "community";
-const actions = ["publish", "hide", "approve", "reject", "handoff", "cancel"] as const;
+const actions = ["publish", "hide", "approve", "reject", "reopen", "handoff", "cancel"] as const;
 type Action = typeof actions[number];
 const claimTransitions = {
   approve: { from: "pending", to: "approved", lifecycle: "reserved" },
   reject: { from: "pending", to: "rejected", lifecycle: null },
+  reopen: { from: "rejected", to: "pending", lifecycle: null },
   handoff: { from: "approved", to: "fulfilled", lifecycle: "returned" },
   cancel: { from: "approved", to: "cancelled", lifecycle: "open" },
 } as const;
 type Decision = {
   action: Action; entityId: string; expected: string; requestId: string;
-  reason: string; linkedLostId: string;
+  reason: string; linkedLostId: string; rejectionId?: string; evidenceVersion?: string;
 };
 type Actor = AccountAccess & { id: string };
-type ManagedReport = Report & { reservedClaimId?: string; approvedMedia?: string[]; moderationReason?: string };
+type ManagedReport = Report & { reservedClaimId?: string; approvedMedia?: string[]; moderationReason?: string; claimRevision?: number };
 type ManagedClaim = {
   _id: string; organization: string; reportId: string; claimantId: string;
   status: "pending" | "approved" | "rejected" | "fulfilled" | "withdrawn" | "cancelled";
-  decisionReason?: string;
+  decisionReason?: string; rejectionId?: string; lastResubmissionId?: string;
 };
 type Receipt = { _id: string; actorId: string; organization: string; fingerprint: string; reason: string };
 type Context = { db: Db; session: ClientSession; actorId: string; now: Date };
@@ -40,7 +41,11 @@ function parseDecision(form: FormData): Decision {
   if (!action) throw new DecisionError("Choose a valid decision.");
   const entityId = field("entityId"), requestId = field("requestId"), expected = field("expected");
   const reason = field("reason"), linkedLostId = field("linkedLostId");
+  const rejectionId = action === "reopen" ? field("rejectionId") || undefined : undefined;
+  const evidenceVersion = action === "approve" || action === "reject" ? field("evidenceVersion") || undefined : undefined;
   if (!REPORT_UUID.test(entityId) || !REPORT_UUID.test(requestId) || !expected)
+    throw new DecisionError("Reopen the case and try again.");
+  if ((rejectionId && !REPORT_UUID.test(rejectionId)) || (evidenceVersion && !REPORT_UUID.test(evidenceVersion)))
     throw new DecisionError("Reopen the case and try again.");
   if (linkedLostId && (action !== "handoff" || !REPORT_UUID.test(linkedLostId)))
     throw new DecisionError("Choose a valid linked lost report for handoff.");
@@ -48,11 +53,11 @@ function parseDecision(form: FormData): Decision {
     throw new DecisionError("Confirm physical handoff before recording the return.");
   if (linkedLostId && field("linkedConfirmed") !== "yes")
     throw new DecisionError("Confirm the linked lost report before recording the return.");
-  if (reason.length > 1500 || (!reason && ["hide", "approve", "reject", "cancel"].includes(action)))
+  if (reason.length > 1500 || (!reason && action !== "publish" && action !== "handoff"))
     throw new DecisionError("Enter a decision reason of up to 1,500 characters.");
   if (form.has("approvedMedia"))
     throw new DecisionError("Report attachments are included automatically. Reopen the confirmation.");
-  return { action, entityId, expected, requestId, reason, linkedLostId };
+  return { action, entityId, expected, requestId, reason, linkedLostId, rejectionId, evidenceVersion };
 }
 
 function unavailable(): never { throw new DecisionError("This case is unavailable."); }
@@ -89,14 +94,23 @@ async function decideClaim({ db, session, actorId, now }: Context, input: Decisi
   const claims = db.collection<ManagedClaim>("claims");
   const reports = db.collection<ManagedReport>("reports");
   const claimScope = { _id: input.entityId, organization };
-  const claim = await claims.findOne(claimScope, { session, projection: { status: 1, reportId: 1, claimantId: 1 } });
+  const claim = await claims.findOne(claimScope, { session, projection: { status: 1, reportId: 1, claimantId: 1, rejectionId: 1, lastResubmissionId: 1 } });
   if (!claim) unavailable();
   const reportScope = { _id: claim.reportId, organization, type: "found" } as const;
   const report = await reports.findOne(reportScope, { session, projection: { moderation: 1, lifecycle: 1, reservedClaimId: 1, respondingTo: 1 } });
   if (!report) unavailable();
   const { from, to, lifecycle } = claimTransitions[action];
   if (claim.status !== input.expected || claim.status !== from) conflict(claim.status);
-  if (lifecycle) {
+  if (from === "pending" && input.evidenceVersion !== claim.lastResubmissionId)
+    throw new DecisionError("The claimant revised their proof. Review the updated claim before making a decision.");
+  if (action === "reopen") {
+    if (input.rejectionId !== claim.rejectionId)
+      throw new DecisionError("The rejection has changed. Review the latest decision and try again.");
+    // Serialize reopening with reservation, moderation, and new claims for the report.
+    const result = await reports.updateOne({ ...reportScope, lifecycle: "open", moderation: "published" },
+      { $inc: { claimRevision: 1 } }, { session });
+    if (!result.matchedCount) conflict(`${report.moderation}, ${report.lifecycle}`);
+  } else if (lifecycle) {
     // Older reservations predate the report pointer. The unique approved/fulfilled claim index identifies their claimant.
     const eligible = from === "approved" ? { lifecycle: "reserved" as const, $or: [{ reservedClaimId: claim._id }, { reservedClaimId: { $exists: false } }] }
       : { lifecycle: "open", moderation: "published" } as const;
@@ -106,7 +120,8 @@ async function decideClaim({ db, session, actorId, now }: Context, input: Decisi
     if (!result.matchedCount) conflict(`${report.moderation}, ${report.lifecycle}`);
   }
   const updated = await claims.updateOne({ ...claimScope, reportId: report._id, status: from },
-    { $set: { status: to, ...(input.reason && { decisionReason: input.reason }) } }, { session });
+    { $set: { status: to, ...(input.reason && { decisionReason: input.reason }), ...(action === "reject" && { rejectionId: input.requestId }) },
+      ...(action === "reopen" && { $unset: { rejectionId: "" as const } }) }, { session });
   if (!updated.matchedCount) unavailable();
   let linkedLostId = input.linkedLostId;
   if (to === "fulfilled") {
@@ -126,7 +141,7 @@ async function decideClaim({ db, session, actorId, now }: Context, input: Decisi
     await db.collection("return_events").insertOne({ organization, reportId: report._id, claimId: claim._id,
       claimantId: claim.claimantId, actorId, createdAt: now, ...(linkedLostId && { linkedLostId }) }, { session });
   }
-  return { action: `claim.${to}`, reportId: report._id, claimId: claim._id, from, to,
+  return { action: action === "reopen" ? "claim.reopened" : `claim.${to}`, reportId: report._id, claimId: claim._id, from, to,
     ...(lifecycle && { lifecycleFrom: report.lifecycle, lifecycleTo: lifecycle }),
     ...(linkedLostId && { linkedLostId }) };
 }
@@ -167,6 +182,7 @@ export async function applyAdminDecision(db: Db, client: MongoClient, actor: Act
     if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
     const receipt = await receipts.findOne({ _id: input.requestId });
     if (receipt) return verifyRetry(receipt);
+    if (input.action === "reopen") throw new DecisionError("This claimant already has an active claim for this item.");
     const claim = await db.collection<ManagedClaim>("claims").findOne(
       { organization, _id: input.entityId }, { projection: { status: 1, reportId: 1 } });
     if (!claim) unavailable();

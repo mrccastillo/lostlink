@@ -1,0 +1,23 @@
+## Discover and claiming
+
+- A verified member can open another member's published, open found item in the community and choose **Claim / verify ownership**. This works even if the claimant has never filed a lost report or received a finder response. A published finder response linked from **My posts** and a suggestion under **My matches** can lead to the same claim flow. Existing server eligibility checks, duplicate handling, and staff review apply to every entry point.
+- The matcher requires sufficient word overlap in titles or descriptions. It also uses category, location, and dates, with a window from the loss date through 30 days later. The wording “water bottle” versus “insulated flask” can produce no suggestion when there is little shared item text, even if category, place, and date agree. Describe this as a limitation of suggestions and direct members to browse the **Found** tab, with category and location filters as alternatives to exact keywords. Keep ranking and its public-field inputs as implemented.
+- In **My matches**, use concise guidance such as “Different wording can cause us to miss a possible match. You can claim a found item directly from Discover. Staff review ownership.” Provide a **Browse found items** link to `/discover?type=found` once on the page, including when there are zero groups or no suggestions. Keep the empty state's reporting action. In the claimable found-item dialog, use short copy such as “Recognize this item? Share your proof privately for staff review.”
+
+References [Discover page](../../../src/app/%28workspace%29/discover/page.tsx), [matcher](../../../src/features/discover/matching.ts), [item dialog](../../../src/features/discover/item-card.tsx), [finder responses](../../../src/app/%28workspace%29/lost/%5Bid%5D/responses/page.tsx), [claim service](../../../src/lib/claims/service.ts).
+
+## Ownership questions and focus
+
+- Place `(required)` in the visible label alongside each required question, using the existing optional label treatment as a visual reference. Remove the redundant `2 required` badge. Show `10–1,500 characters` next to each required field before typing, and associate each hint with its textarea via `aria-describedby`. Keep optional context labeled `(optional)` and show `Up to 1,500 characters`. Keep proof media optional and the confirmation checkbox required.
+- Use shared claim-length constants for the field attributes, hint copy, and server validation. The server validates trimmed answers, so whitespace alone or padding around an undersized answer cannot meet the minimum. Keep the database constraints as independent enforcement and preserve draft values on validation failure.
+- Scope the focus changes to the Discover keyword search and all three ownership textareas. Use a 3 px `var(--ink)` outline with a clear offset, following the existing workspace treatment. Put the search indicator on the outer `.discover-search` wrapper using `:focus-within` and suppress the inner input ring only while the wrapper supplies a visible replacement. Use a visible outline on each focused textarea. Check narrow layouts and forced colors so the indicator remains visible.
+
+References [claim form](../../../src/features/claims/claim-form.tsx), [claim validation](../../../src/features/claims/policy.ts), [Discover styles](../../../src/app/discover/discover.css), [claim styles](../../../src/app/claims/claims.css).
+
+## Completed returns
+
+- Render the count as a dashboard link with the same arrow, hover, and keyboard focus treatment as the other cards. Use `/admin/claims?status=fulfilled` as the destination, including when the count is zero. Use **Completed returns** as the human-readable filter label and preserve `fulfilled` in URLs and stored status. Explain that the list contains recorded handoffs and provide a clear zero-results state.
+- The count reads `return_events`. Recording a physical handoff creates the event and marks its claim fulfilled in one transaction, so the existing fulfilled-claims view covers returns recorded through the app. Reuse the list's pagination and claim detail links. Label any queue date as a submission date. The case history provides the handoff time.
+- Use the existing verified-admin and community checks on the list and case detail. Keep the list projection limited to existing case summaries. Completed cases are read-only with respect to pickup and claim decisions.
+
+References [dashboard](../../../src/app/%28workspace%29/admin/page.tsx), [count query](../../../src/features/admin/overview.ts), [admin queue](../../../src/app/%28workspace%29/admin/%5Bqueue%5D/page.tsx), [handoff transaction](../../../src/features/admin/decisions.ts).

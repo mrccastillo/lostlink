@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { queueDefinition, readCase } from "@/features/admin/cases";
 import { DecisionForm, type CaseAction } from "@/features/admin/decision-form";
+import { completedReturnsView } from "@/features/admin/navigation";
 import { CaseTime, pageLink, queryValue } from "../case-navigation";
 
 function Attachments({ kind, id, media, approved, images = [] }: {
@@ -22,8 +23,10 @@ function availableActions({ claim, report }: CaseDetails, pickup: boolean): Case
   }
   if (pickup) return claim.status === "approved" && report.lifecycle === "reserved"
     && (!report.reservedClaimId || report.reservedClaimId === claim._id) ? ["handoff", "cancel"] : [];
+  const openForReview = report.lifecycle === "open" && report.moderation === "published";
+  if (claim.status === "rejected" && openForReview) return ["reopen"];
   if (claim.status !== "pending") return [];
-  return report.lifecycle === "open" && report.moderation === "published" ? ["approve", "reject"] : ["reject"];
+  return openForReview ? ["approve", "reject"] : ["reject"];
 }
 
 export default async function CasePage({ params, searchParams }: PageProps<"/admin/[queue]/[id]">) {
@@ -36,9 +39,10 @@ export default async function CasePage({ params, searchParams }: PageProps<"/adm
   const { report, claim, history, related } = details;
   const base = "/admin/" + queue.key + "/" + id;
   const actions = availableActions(details, queue.key === "pickups");
+  const backLabel = queue.key === "claims" && claim?.status === completedReturnsView.status ? completedReturnsView.label : queue.label;
   return <article className={claim ? "review-case" : "review-case report-review"}>
     <header className="review-head">
-    <Link href={pageLink("/admin/" + queue.key, { status: queue.key === "pickups" ? undefined : claim?.status ?? report.moderation })}><span aria-hidden="true">&larr; </span>{queue.label}</Link>
+    <Link href={pageLink("/admin/" + queue.key, { status: queue.key === "pickups" ? undefined : claim?.status ?? report.moderation })}><span aria-hidden="true">&larr; </span>{backLabel}</Link>
     <h1>{report.title}</h1>
     <p className="case-status">Report {report.moderation} · Item {report.lifecycle}{claim && " · Claim " + claim.status}</p>
     {!claim && <DecisionForm key={id} actions={actions} entityId={id} expected={report.moderation} title={report.title} media={report.attachments} />}
@@ -78,8 +82,10 @@ export default async function CasePage({ params, searchParams }: PageProps<"/adm
     </section>}
     {claim?.status === "pending" && queue.key === "claims" && !actions.includes("approve") &&
       <p>Approval requires a published, open item. This item is {report.moderation} and {report.lifecycle}.</p>}
+    {claim?.status === "rejected" && queue.key === "claims" && !actions.includes("reopen") &&
+      <p>Undoing a rejection requires a published, open item. This item is {report.moderation} and {report.lifecycle}.</p>}
     </div>{claim && <aside className="review-decision">
-    <DecisionForm key={id} actions={actions} entityId={id} expected={claim?.status ?? report.moderation} title={report.title} originalTitle={details.original?.ownerId === claim?.claimantId && details.original?.lifecycle === "open" ? details.original.title : undefined} claimant={claim?.claimantId} media={claim ? [] : report.attachments} />
+    <DecisionForm key={`${id}:${claim.lastResubmissionId ?? "initial"}`} actions={actions} entityId={id} expected={claim.status} title={report.title} originalTitle={details.original?.ownerId === claim.claimantId && details.original?.lifecycle === "open" ? details.original.title : undefined} claimant={claim.claimantId} rejectionId={claim.rejectionId} evidenceVersion={claim.lastResubmissionId} media={[]} />
     </aside>}</div>
     {claim && <section className="case-section" id="history"><h2>Case history</h2>
       {history.items.length ? <ol className="case-history">{history.items.map(event =>

@@ -56,7 +56,7 @@ export async function listPublished(params: Query) {
   const { db } = await getDomainDatabase();
   await ensureBrowseIndexV1(db);
   const reports = db.collection<PublishedReport>("reports");
-  const scope = { organization: "community", moderation: "published", lifecycle: { $ne: "archived" } } as const;
+  const scope = { organization: "community", moderation: "published", lifecycle: { $nin: ["archived", "returned"] } } satisfies Filter<PublishedReport>;
   const q = input(params.q);
   const type = params.type === "found" || params.type === "lost" ? params.type : "all";
   const category = REPORT_CATEGORIES.find(value => value === params.category) ?? "";

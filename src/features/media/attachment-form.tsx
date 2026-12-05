@@ -10,10 +10,10 @@ type Preview = { key: string; file: File; url: string; id?: string; error?: stri
 type Props = {
   files: MediaSummary[]; selected: string[]; onSelect: (id: string, selected: boolean) => void;
   onChanged: () => Promise<void>; onBusyChange: (busy: boolean) => void; disabled: boolean;
-  label?: string;
+  label?: string; includeLabel?: string;
 };
 
-export function AttachmentForm({ files, selected, onSelect, onChanged, onBusyChange, disabled, label = "Photos & video" }: Props) {
+export function AttachmentForm({ files, selected, onSelect, onChanged, onBusyChange, disabled, label = "Photos & video", includeLabel = "Include in report" }: Props) {
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [dragging, setDragging] = useState(false);
   const [operation, setOperation] = useState<"upload" | "remove" | null>(null);
@@ -90,8 +90,8 @@ export function AttachmentForm({ files, selected, onSelect, onChanged, onBusyCha
         <p id={hintId}>Up to 5 files · Images 5 MB · Videos 20 MB<br />JPEG, PNG, WebP, MP4, WebM</p>
       </div>
       {(previews.length > 0 || files.length > 0) && <ul className="media-previews">
-        {previews.map((preview) => <li key={preview.key} className="media-preview"><div className="media-preview-visual">{preview.file.type.startsWith("video/") ? <video src={preview.url} controls preload="metadata" aria-label={preview.file.name} /> : <Image src={preview.url} alt={preview.file.name} width={200} height={150} unoptimized />}</div><p title={preview.file.name}>{preview.file.name}</p>{preview.id ? <label className="media-include"><input type="checkbox" checked={selected.includes(preview.id)} onChange={(event) => { if (preview.id) onSelect(preview.id, event.target.checked); }} disabled={disabled || busy} />Include in report</label> : <span className="media-preview-status">{preview.error ? "Upload failed" : "Selected"}</span>}{preview.error && <p className="report-error" role="alert">{preview.error}</p>}<button type="button" className="media-remove" disabled={disabled || busy} onClick={() => void remove(preview, preview.id)} aria-label={`Remove ${preview.file.name}`}>Remove</button></li>)}
-        {files.filter((file) => !previews.some((preview) => preview.id === file.id)).map((file, index) => <li key={file.id} className="media-preview"><StoredAttachmentPreview file={file} index={index} /><p>{file.kind === "image" ? "Image" : "Video"} {index + 1}</p><label className="media-include"><input type="checkbox" checked={selected.includes(file.id)} disabled={disabled || busy} onChange={(event) => onSelect(file.id, event.target.checked)} />Include in report</label><button type="button" className="media-remove" disabled={disabled || busy} onClick={() => void remove(undefined, file.id)}>Remove</button></li>)}
+        {previews.map((preview) => <li key={preview.key} className="media-preview"><div className="media-preview-visual">{preview.file.type.startsWith("video/") ? <video src={preview.url} controls preload="metadata" aria-label={preview.file.name} /> : <Image src={preview.url} alt={preview.file.name} width={200} height={150} unoptimized />}</div><p title={preview.file.name}>{preview.file.name}</p>{preview.id ? <label className="media-include"><input type="checkbox" checked={selected.includes(preview.id)} onChange={(event) => { if (preview.id) onSelect(preview.id, event.target.checked); }} disabled={disabled || busy} />{includeLabel}</label> : <span className="media-preview-status">{preview.error ? "Upload failed" : "Selected"}</span>}{preview.error && <p className="report-error" role="alert">{preview.error}</p>}<button type="button" className="media-remove" disabled={disabled || busy} onClick={() => void remove(preview, preview.id)} aria-label={`Remove ${preview.file.name}`}>Remove</button></li>)}
+        {files.filter((file) => !previews.some((preview) => preview.id === file.id)).map((file, index) => <li key={file.id} className="media-preview"><StoredAttachmentPreview file={file} index={index} /><p>{file.kind === "image" ? "Image" : "Video"} {index + 1}</p><label className="media-include"><input type="checkbox" checked={selected.includes(file.id)} disabled={disabled || busy} onChange={(event) => onSelect(file.id, event.target.checked)} />{includeLabel}</label><button type="button" className="media-remove" disabled={disabled || busy} onClick={() => void remove(undefined, file.id)}>Remove</button></li>)}
       </ul>}
       {staged.length > 0 && <button type="button" className="media-upload-button" onClick={() => void upload()} disabled={disabled || busy} aria-busy={uploading} aria-live="polite">
         {uploading && <span className="media-upload-spinner" aria-hidden="true" />}

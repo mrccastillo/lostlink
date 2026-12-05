@@ -5,6 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdminIcon } from "@/components/admin-icon";
 import { ArrowUpRight } from "@/components/icons";
+import { completedReturnsView } from "@/features/admin/navigation";
 import { getAdminDashboard } from "@/features/admin/runtime";
 import { ADMIN_DASHBOARD_PATH, POST_LOGIN_PATH } from "@/lib/auth/policy";
 import "./admin.css";
@@ -42,9 +43,10 @@ async function Dashboard() {
 
   const { overview } = dashboard;
   const queues = [
-    { key: "reports", label: "Pending reports", count: overview.pendingReports },
-    { key: "claims", label: "Pending claims", count: overview.pendingClaims },
-    { key: "pickups", label: "Reserved pickups", count: overview.reservedPickups },
+    { key: "reports", href: "/admin/reports", label: "Pending reports", count: overview.pendingReports },
+    { key: "claims", href: "/admin/claims", label: "Pending claims", count: overview.pendingClaims },
+    { key: "claims", href: "/admin/claims?status=rejected", label: "Rejected claims", count: overview.rejectedClaims },
+    { key: "pickups", href: "/admin/pickups", label: "Reserved pickups", count: overview.reservedPickups },
   ] as const;
 
   return (
@@ -56,23 +58,22 @@ async function Dashboard() {
         </div>
         <Link href="/admin/reports" className="button button-yellow">Review reports <ArrowUpRight /></Link>
       </header>
-      <div className="dashboard-overview">
-      <nav aria-label="Staff queues" className="dashboard-queues">
-        {queues.map(({ key, label, count }) => (
-          <Link key={key} href={`/admin/${key}`} prefetch className="dashboard-queue">
+      <nav aria-label="Staff queues and completed returns" className="dashboard-overview">
+        {queues.map(({ key, href, label, count }) => (
+          <Link key={href} href={href} prefetch className="dashboard-queue">
             <span className="dashboard-icon" aria-hidden="true"><AdminIcon name={key} /></span>
             <span className="dashboard-count">{numbers.format(count)}</span>
             <span className="dashboard-label">{label}</span>
             <span className="dashboard-arrow" aria-hidden="true">→</span>
           </Link>
         ))}
+        <Link href={`/admin/claims?status=${completedReturnsView.status}`} className="dashboard-queue dashboard-returns">
+          <span className="dashboard-icon" aria-hidden="true">&#10003;</span>
+          <span className="dashboard-count">{numbers.format(overview.completedReturns)}</span>
+          <span className="dashboard-label">{completedReturnsView.label}</span>
+          <span className="dashboard-arrow" aria-hidden="true">→</span>
+        </Link>
       </nav>
-      <p className="dashboard-returns">
-        <span className="dashboard-icon"><span aria-hidden="true">&#10003;</span></span>
-        <strong>{numbers.format(overview.completedReturns)}</strong>
-        <span className="dashboard-label">Completed returns</span>
-      </p>
-      </div>
       <div className="dashboard-feeds">
         <section aria-labelledby="pending-reports">
           <div className="dashboard-feed-heading">

@@ -32,7 +32,7 @@ test("case media redirects only for an authorized viewer and a matching permanen
       assert.equal(response.status, expected);
       assert.equal(response.headers.get("cache-control"), "private, no-store");
       assert.equal(response.headers.get("location"), expected === 307 ? "https://storage.example/signed" : null);
-      assert.deepEqual(signed, expected === 307 ? [kind === "claim" ? "proof" : "photo"] : []);
+      assert.deepEqual(signed, expected === 307 ? [kind.endsWith("claim") ? "proof" : "photo"] : []);
     }
 
     await check({ ...member, id: "finder" }, "own", reportId, photo, 307);
@@ -40,6 +40,13 @@ test("case media redirects only for an authorized viewer and a matching permanen
     await check(member, "own", reportId, photo, 403);
     await check(admin, "report", reportId, photo, 307);
     await check(admin, "claim", claimId, proof, 307);
+    await check({ ...member, id: "claimant" }, "own-claim", claimId, proof, 307);
+    await check({ ...member, id: "finder" }, "own-claim", claimId, proof, 404);
+    await check({ ...member, id: "claimant", emailVerified: false }, "own-claim", claimId, proof, 403);
+    await claims.updateOne({ _id: claimId }, { $set: { attachments: [] } });
+    await check({ ...member, id: "claimant" }, "own-claim", claimId, proof, 404);
+    await check(admin, "claim", claimId, proof, 404);
+    await claims.updateOne({ _id: claimId }, { $set: { attachments: [proof] } });
     await check(member, "report", reportId, photo, 403);
     await check(member, "claim", claimId, proof, 403);
     await check({ ...admin, emailVerified: false }, "claim", claimId, proof, 403);

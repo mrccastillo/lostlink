@@ -10,7 +10,7 @@ import { ClaimForm } from "@/features/claims/claim-form";
 import { ClaimStatus } from "@/features/claims/claim-status";
 import { claimPath } from "@/features/claims/policy";
 import { REPORT_UUID } from "@/features/reports/policy";
-import type { ClaimItem, ClaimSummary } from "@/lib/claims/service";
+import type { ClaimItem, ClaimRevision, ClaimSummary } from "@/lib/claims/service";
 import "@/features/post/post-modal.css";
 import "../../../claims/claims.css";
 
@@ -26,12 +26,13 @@ async function Content({ params }: { params: Promise<{ reportId: string }> }) {
   if (!session.user.emailVerified) redirect(`/verify-email?next=${next}`);
   let item: ClaimItem;
   let claim: ClaimSummary | null = null;
+  let revision: ClaimRevision | null = null;
   if (example) item = { id: example.id, title: example.name, category: example.category, location: example.location, occurredOn: example.occurredOn, available: true };
   else {
     const service = await getClaimService();
     const data = await service.load(session.user, reportId);
     if (!data) notFound();
-    item = data.item; claim = data.claim;
+    ({ item, claim, revision } = data);
   }
   const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${item.occurredOn}T00:00:00Z`));
   return (
@@ -45,7 +46,8 @@ async function Content({ params }: { params: Promise<{ reportId: string }> }) {
         <div><p className="eyebrow">{item.category}</p><h2>{item.title}</h2><p>{item.location}</p><p>Found on <time dateTime={item.occurredOn}>{date}</time></p></div>
         <span className="claim-private-label">PRIVATE PROOF</span>
       </section>
-      {!claim && item.available ? <ClaimForm reportId={item.id} preview={Boolean(example)} /> : !claim ? <p className="claim-privacy">This item is no longer open for new claims.</p> : <div className="claim-privacy"><strong>Your claim is {claim.status}.</strong><p>Submitted {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "Asia/Singapore" }).format(new Date(claim.createdAt))}. Your ownership answers and evidence stay private.</p><Link href="/claims">View my claims →</Link></div>}
+      {revision ? <ClaimForm key={`${revision.claimId}:${revision.rejectionId ?? "rejected"}`} reportId={item.id} preview={false} revision={revision} /> :
+        !claim && item.available ? <ClaimForm reportId={item.id} preview={Boolean(example)} /> : !claim ? <p className="claim-privacy">This item is no longer open for new claims.</p> : <div className="claim-privacy"><strong>Your claim is {claim.status}.</strong><p>{claim.status === "rejected" && !item.available ? "This item is unavailable for resubmission." : <>Submitted {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "Asia/Singapore" }).format(new Date(claim.createdAt))}. Your ownership answers and evidence stay private.</>}</p><Link href="/claims">View my claims →</Link></div>}
     </>
   );
 }

@@ -54,12 +54,15 @@ test("staff queue and case reads", async (t) => {
   const claim = { ...base, ...privateFields, reportId: found, claimantId: "claimant", status: "pending" };
   const pending = Array.from({ length: 23 }, () => randomUUID());
   const approved = Array.from({ length: 23 }, () => randomUUID());
+  const fulfilled = Array.from({ length: 23 }, () => randomUUID());
   const selected = pending[0];
   const wrongParent = randomUUID();
   await db.collection<typeof claim & { _id: string }>("claims").insertMany([
     ...pending.map(_id => ({ ...claim, _id, claimantId: "member-" + _id })),
     ...approved.map((_id, index) => ({ ...claim, _id, reportId: pendingReports[index], status: "approved" })),
+    ...fulfilled.map((_id, index) => ({ ...claim, _id, reportId: pendingReports[index], status: "fulfilled" })),
     { ...claim, _id: foreignClaim, organization: "foreign" },
+    { ...claim, _id: randomUUID(), organization: "foreign", status: "fulfilled" },
     { ...claim, _id: wrongParent, reportId: foreignReport, status: "rejected" },
   ]);
 
@@ -74,6 +77,8 @@ test("staff queue and case reads", async (t) => {
         await assert.rejects(readQueue(queue, queue === "pickups" ? "approved" : "pending"), error);
         await assert.rejects(readCase(queue, queue === "reports" ? found : selected), error);
       }
+      await assert.rejects(readQueue("claims", "fulfilled"), error);
+      await assert.rejects(readCase("claims", fulfilled[0]), error);
     }
     assert.equal(databaseReads, 0);
     actor = admin;
@@ -82,6 +87,7 @@ test("staff queue and case reads", async (t) => {
   await t.test("all three queues page tied timestamps in descending ID order within community and state", async () => {
     for (const [queue, state, ids] of [
       ["reports", "pending", pendingReports], ["claims", "pending", pending], ["pickups", "approved", approved],
+      ["claims", "fulfilled", fulfilled],
     ] as const) {
       const first = await readQueue(queue, state);
       assert.equal(first.items.length, 20);
@@ -89,6 +95,9 @@ test("staff queue and case reads", async (t) => {
       const second = await readQueue(queue, state, first.next);
       assert.equal(second.next, null);
       assert.deepEqual([...first.items, ...second.items].map(row => row.id), [...ids].sort().reverse());
+      if (state === "fulfilled") for (const row of first.items) {
+        assert.deepEqual(Object.keys(row).sort(), ["date", "detail", "id", "kind", "title"]);
+      }
     }
   });
 

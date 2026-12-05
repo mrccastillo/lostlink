@@ -15,6 +15,14 @@ test("claim validation rejects examples, missing confirmation, invalid proof, an
   const id = randomUUID();
   assert.throws(() => validateClaim({ ...input(), attachments: [id, id] }));
 });
+test("both required ownership answers are validated after trimming", () => {
+  for (const field of ["identifyingDetail", "circumstances"] as const) {
+    assert.throws(() => validateClaim({ ...input(), [field]: "  123456789  " }), /10 to 1,500 characters/);
+    assert.throws(() => validateClaim({ ...input(), [field]: "x".repeat(1501) }), /10 to 1,500 characters/);
+    assert.equal(validateClaim({ ...input(), [field]: "  1234567890  " })[field], "1234567890");
+    assert.equal(validateClaim({ ...input(), [field]: "x".repeat(1500) })[field].length, 1500);
+  }
+});
 test("claims isolate proof and enforce eligibility, atomic evidence transfer, and duplicate protection", { timeout: 120_000 }, async () => {
   const replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const client = new MongoClient(replica.getUri(), { timeoutMS: 10_000 });

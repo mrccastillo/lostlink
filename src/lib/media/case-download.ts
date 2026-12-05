@@ -14,8 +14,10 @@ const locationProjection = { projection: { _id: 0, publicId: 1, resourceType: 1,
 
 async function findLocation(db: Db, { kind, entityId, mediaId }: Params, ownerId?: string) {
   const parent = { _id: entityId, organization: "community", attachments: mediaId };
-  if (kind === "claim") {
-    const claim = await db.collection<Claim>("claims").findOne(parent, { projection: { claimantId: 1 } });
+  if (kind === "claim" || kind === "own-claim") {
+    const claim = await db.collection<Claim>("claims").findOne({
+      ...parent, ...(kind === "own-claim" ? { claimantId: ownerId } : {}),
+    }, { projection: { claimantId: 1 } });
     if (!claim?.claimantId) return null;
     return db.collection<StoredMedia>("claim_evidence").findOne<MediaLocation>({
       _id: mediaId, claimId: entityId, ownerId: claim.claimantId,
@@ -39,9 +41,10 @@ export async function caseMediaDownload(
   sign: (location: MediaLocation) => string,
 ) {
   if (!actor) return new Response(null, { status: 401, headers });
-  if (!actor.emailVerified || (params.kind === "own" ? !actor.id : params.kind !== "published" && !canAccessAdmin(actor)))
+  const ownerOnly = params.kind === "own" || params.kind === "own-claim";
+  if (!actor.emailVerified || (ownerOnly ? !actor.id : params.kind !== "published" && !canAccessAdmin(actor)))
     return new Response(null, { status: 403, headers });
-  if (!["published", "report", "claim", "own"].includes(params.kind) ||
+  if (!["published", "report", "claim", "own", "own-claim"].includes(params.kind) ||
       !REPORT_UUID.test(params.entityId) || !REPORT_UUID.test(params.mediaId))
     return new Response(null, { status: 404, headers });
   try {
