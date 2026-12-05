@@ -51,8 +51,10 @@ async function MyMatches({ actor, requestedPage }: { actor: { id: string; emailV
     <div className="discover-results-bar">
       <DiscoverTabs active="matches" hrefFor={view => view === "matches" ? DISCOVER_MATCHES_PATH : `/discover?type=${view}`} />
     </div>
+    <p className="discover-match-note">
+      Different wording can cause My matches to miss an item. If you recognize a found item, you can claim it directly from Discover. <Link href="/discover?type=found">Browse found items</Link>
+    </p>
     {groups.length ? <>
-      <p className="discover-match-note">Compare possible matches with your lost reports. Staff review ownership claims.</p>
       {groups.map(group => (
         <section className="discover-match-group" key={group.id} aria-labelledby={`lost-${group.id}`}>
           <header>
@@ -69,7 +71,7 @@ async function MyMatches({ actor, requestedPage }: { actor: { id: string; emailV
                 </ul>
               </div>;
             })}
-          </div> : <p className="discover-match-note">No possible matches yet. <Link href="/discover?type=found">Browse found items</Link></p>}
+          </div> : <p className="discover-match-note">No possible matches yet.</p>}
         </section>
       ))}
     </> : <div className="discover-empty">

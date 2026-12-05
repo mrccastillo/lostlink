@@ -40,7 +40,7 @@ async function startBrowser(context, baseURL) {
   });
   const port = await until(async () => {
     try { return (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]; }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
+    catch (error) { if (error.code !== "ENOENT" && error.code !== "EBUSY") throw error; }
   }, "Chromium debugging endpoint");
   const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" });
   assert.ok(response.ok);
@@ -118,6 +118,22 @@ test("members and staff take a found report from submission through physical pic
   const circumstances = "I left it beside the library printer on Friday.";
   const reports = db.collection("reports");
   const claims = db.collection("claims");
+  const completedPath = "/admin/claims?status=fulfilled";
+
+  async function openCompletedReturns(count) {
+    await visit("/admin", fixture);
+    await until(() => evaluate((path, count) => {
+      const link = document.querySelector(`.dashboard-overview a[href="${path}"]`);
+      if (link?.querySelector(".dashboard-count")?.textContent !== String(count)) return false;
+      link.click();
+      return true;
+    }, completedPath, count), `${count} completed returns on the dashboard`);
+    await until(() => evaluate((path) =>
+      location.pathname + location.search === path && document.querySelector("main h1")?.textContent === "Completed returns" &&
+      document.querySelector(`.case-tabs a[href="${path}"]`)?.getAttribute("aria-current") === "page",
+    completedPath), "selected completed returns filter");
+    if (count === 0) assert.equal(await evaluate(() => document.querySelector(".case-empty h2")?.textContent), "No completed returns yet");
+  }
 
   await visit("/discover?compose=1", finder);
   await until(() => evaluate(submitFields, "dialog[open] form:has([name=title])", {
@@ -171,13 +187,17 @@ test("members and staff take a found report from submission through physical pic
     await until(() => evaluate((action, entityId) => {
       const trigger = document.querySelector(`button[data-decision="${action}"]`);
       if (trigger && location.pathname.endsWith("/" + entityId)) {
+        const dialog = document.querySelector(".report-decision-dialog[open]");
+        if (dialog) return dialog.querySelector("[name=action]")?.value === action && !!dialog.querySelector("[name=reason]");
         trigger.click();
-        return true;
+        return false;
       }
       const radio = document.querySelector(`input[type="radio"][name="action"][value="${action}"]`);
       if (!radio || radio.form.elements.entityId.value !== entityId) return false;
+      if (radio.checked && radio.form.querySelector("textarea[name=reason]")) return true;
+      if (radio.checked) radio.checked = false;
       radio.click();
-      return true;
+      return false;
     }, action, entityId), `${action} decision`);
   }
   async function confirmDecision(reason, choices = []) {
@@ -194,6 +214,8 @@ test("members and staff take a found report from submission through physical pic
     dialog.querySelector('button[aria-label="Close dialog"]').click();
     return true;
   }), "dismiss hide report confirmation");
+  await until(() => evaluate(() => !document.querySelector(".report-decision-dialog[open]") &&
+    document.querySelector(".report-decision-dialog [name=action]")?.value === ""), "dismissal committed before opening another decision");
   assert.equal((await reports.findOne({ _id: report._id })).moderation, "pending");
   await selectDecision("publish", report._id);
   await until(() => evaluate(() => !!document.querySelector("dialog[open] textarea")), "publish confirmation dialog");
@@ -220,6 +242,7 @@ test("members and staff take a found report from submission through physical pic
   const claim = await until(() => claims.findOne({ reportId: report._id }), "submitted claim");
   assert.equal(claim.status, "pending");
   assert.notEqual(claim.claimantId, report.ownerId);
+  assert.equal(await reports.countDocuments({ ownerId: claim.claimantId, type: "lost" }), 0);
   assert.equal((await reports.findOne({ _id: report._id })).lifecycle, "open");
 
   async function expectClaimStatus(status) {
@@ -229,10 +252,58 @@ test("members and staff take a found report from submission through physical pic
     claimPath, status), `claimant's ${status} status`);
   }
   await expectClaimStatus("pending");
+  await openCompletedReturns(0);
   await openQueueCase("claims", claim._id, true);
   await until(() => evaluate((proof, circumstances) =>
     [proof, circumstances].every((answer) => document.querySelector("main")?.innerText.includes(answer)),
   proof, circumstances), "private answers in staff review");
+  await selectDecision("reject", claim._id);
+  await confirmDecision("This claim was rejected in error.");
+  await until(() => claims.findOne({ _id: claim._id, status: "rejected" }), "rejected claim");
+  await expectClaimStatus("rejected");
+  const claimCasePath = `/admin/claims/${claim._id}`;
+  const rejectedPath = "/admin/claims?status=rejected";
+  async function openRejectedClaims(count) {
+    await visit("/admin", fixture);
+    await until(() => evaluate((count, path) => {
+      const card = document.querySelector(`.dashboard-overview a[href="${path}"]`);
+      if (card?.querySelector(".dashboard-label")?.textContent !== "Rejected claims" ||
+          card.querySelector(".dashboard-count")?.textContent !== String(count)) return false;
+      card.click();
+      return true;
+    }, count, rejectedPath), `${count} rejected claims on the dashboard`);
+    await until(() => evaluate((path) => document.querySelector(`.case-tabs a[href="${path}"]`)?.getAttribute("aria-current") === "page", rejectedPath), "rejected claims filter");
+  }
+  await openRejectedClaims(1);
+  await until(() => evaluate((path) => {
+    const link = document.querySelector(`.case-list a[href="${path}"]`);
+    link?.click();
+    return !!link;
+  }, claimCasePath), "rejected claim in staff queue");
+  await selectDecision("reopen", claim._id);
+  await confirmDecision("Reopen the original proof for review.");
+  await until(() => claims.findOne({ _id: claim._id, status: "pending" }), "reopened claim");
+  assert.equal(await claims.countDocuments({ reportId: report._id }), 1);
+  assert.equal((await claims.findOne({ _id: claim._id })).identifyingDetail, proof);
+  assert.equal((await reports.findOne({ _id: report._id })).lifecycle, "open");
+  await expectClaimStatus("pending");
+  await openQueueCase("claims", claim._id);
+  await selectDecision("reject", claim._id);
+  await confirmDecision("Staff requested a clearer identifying detail.");
+  await until(() => claims.findOne({ _id: claim._id, status: "rejected" }), "claim needs revised proof");
+  await visit(claimPath, claimant);
+  await until(() => evaluate((proof, circumstances) => {
+    const form = document.querySelector(".claim-form");
+    return form?.querySelector("[name=identifyingDetail]")?.value === proof && form.querySelector("[name=circumstances]").value === circumstances &&
+      form.querySelector("button[type=submit]")?.textContent.includes("Resubmit claim for review");
+  }, proof, circumstances), "prefilled answers on the rejected claim");
+  const revisedProof = "The inner pocket has a silver zipper below the embroidered moon.";
+  await until(() => evaluate(submitFields, ".claim-form", { identifyingDetail: revisedProof }, ["input[name=confirmed]"]), "claim revision form");
+  await until(() => claims.findOne({ _id: claim._id, status: "pending", identifyingDetail: revisedProof }), "revised claim awaiting review");
+  assert.equal(await claims.countDocuments({ reportId: report._id }), 1);
+  await openRejectedClaims(0);
+  await openQueueCase("claims", claim._id);
+  await until(() => evaluate((answer) => document.querySelector("main")?.innerText.includes(answer), revisedProof), "updated proof in staff review");
   await selectDecision("approve", claim._id);
   const draft = "Both identifying details match. ".repeat(50);
   // Exercise the server limit even when the current browser also enforces maxlength.
@@ -257,6 +328,7 @@ test("members and staff take a found report from submission through physical pic
   assert.equal(reserved.reservedClaimId, claim._id);
   assert.equal(await db.collection("return_events").countDocuments({ claimId: claim._id }), 0);
   await expectClaimStatus("approved");
+  await openCompletedReturns(0);
 
   await openQueueCase("pickups", claim._id);
   await selectDecision("handoff", claim._id);
@@ -271,6 +343,28 @@ test("members and staff take a found report from submission through physical pic
   assert.equal(returns[0].reportId, report._id);
   assert.ok(returns[0].createdAt instanceof Date);
   await expectClaimStatus("fulfilled");
+
+  await openCompletedReturns(1);
+  await until(() => evaluate((path, title) => {
+    const link = document.querySelector(`.case-list a[href="${path}"]`);
+    if (link?.textContent !== title || !link.closest("li").querySelector("time")?.textContent.startsWith("Claim submitted")) return false;
+    link.click();
+    return true;
+  }, claimCasePath, title), "completed return with its claim submission date");
+  await until(() => evaluate((path) => location.pathname === path &&
+    Array.from(document.querySelectorAll("#history li strong")).some(event => event.textContent === "claim fulfilled"),
+  claimCasePath), "recorded handoff in the completed claim history");
+  assert.equal(await evaluate(() => !!document.querySelector("main button[data-decision]")), false);
+
+  for (const type of ["all", "found"]) {
+    await visit(`${searchPath}&type=${type}`, claimant);
+    await until(() => evaluate(() => {
+      const counts = [...document.querySelectorAll(".discover-types a span")];
+      return document.querySelector(".discover-empty h2")?.textContent === "No items found" &&
+        counts.length === 3 && counts.every(count => count.textContent === "0");
+    }),
+    `returned item excluded from Discover ${type} and its result counts`);
+  }
 
   await visit("/my-posts", finder);
   await until(() => evaluate((title) => {
@@ -289,10 +383,12 @@ test("members and staff take a found report from submission through physical pic
   }).sort({ createdAt: 1, _id: 1 }).toArray();
   assert.deepEqual(events.map(({ action, actorId }) => [action, actorId]), [
     ["report.submitted", report.ownerId], ["report.published", String(staff._id)],
-    ["claim.submitted", claim.claimantId], ["claim.approved", String(staff._id)],
+    ["claim.submitted", claim.claimantId], ["claim.rejected", String(staff._id)],
+    ["claim.reopened", String(staff._id)], ["claim.rejected", String(staff._id)],
+    ["claim.resubmitted", claim.claimantId], ["claim.approved", String(staff._id)],
     ["claim.fulfilled", String(staff._id)],
   ]);
-  for (const answer of [proof, circumstances]) assert.ok(!JSON.stringify(events).includes(answer), "Audit history leaked private proof");
+  for (const answer of [proof, revisedProof, circumstances]) assert.ok(!JSON.stringify(events).includes(answer), "Audit history leaked private proof");
 });
 
 test("finder submission links staff and the lost owner to the same response", { timeout: 150_000 }, async (context) => {

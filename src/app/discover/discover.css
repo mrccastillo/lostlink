@@ -31,6 +31,9 @@
 .discover-search-row { display: flex; gap: 12px; }
 .discover-search { display: flex; flex: 1; gap: 14px; align-items: center; border: 1px solid var(--ink); padding: 0 18px; min-height: 54px; background: #fffdf6; }
 .discover-search input { width: 100%; min-width: 0; border: 0; background: transparent; font-size: 14px; padding-block: 15px; }
+.discover-search:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
+.discover-search input:focus { outline: none; }
+@media (forced-colors: active) { .discover-search:focus-within { outline-color: CanvasText; } }
 .discover-search svg { flex-shrink: 0; }
 .discover-search-row .button { min-height: 54px; font-size: 13px; padding: 12px 22px; gap: 24px; }
 .discover-filter-row { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin-top: 20px; }

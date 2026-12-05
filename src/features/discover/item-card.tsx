@@ -43,7 +43,10 @@ export function ItemCard({ item }: { item: Listing }) {
         <p className="dialog-copy">{item.description}</p>
         <p className="dialog-note">Item status: {item.lifecycle}</p>
         {item.type === "lost" && item.lifecycle === "open" && <button className="button button-yellow" onClick={() => { setOpen(false); setResponding(true); }}>I found this item</button>}
-        {item.canClaim && <Link href={claimPath(item.id)} onClick={() => setOpen(false)} className="button button-yellow claim-item-button">Claim / verify ownership <ArrowUpRight /></Link>}
+        {item.canClaim && <>
+          <p className="discover-item-date">Recognize this item? Share your proof privately for staff review.</p>
+          <Link href={claimPath(item.id)} onClick={() => setOpen(false)} className="button button-yellow claim-item-button">Claim / verify ownership <ArrowUpRight /></Link>
+        </>}
       </Dialog>
       {responding && <Dialog open onClose={() => setResponding(false)} title="I found this item" className="post-dialog">
         <PostContent lost={item} onSubmitted={() => setResponding(false)} />

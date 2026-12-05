@@ -65,7 +65,7 @@ Open `/discover` from the homepage navigation or Hit the board button. The page 
 
 Discover lists published community reports for verified members. Pending and hidden reports stay off the board. Staff review the listing and choose which attachments members may access.
 
-The **My matches** tab groups up to five suggestions under each of your open lost reports, including reports awaiting review. It ranks other members' published, open found reports using similar words in titles and descriptions, location, category, and the number of days between loss and discovery. Candidates must be found on the same day or within the next 30 days. Suggestions show the contributing signals and open the usual item and ownership claim flow.
+The **My matches** tab groups up to five suggestions under each of your open lost reports, including reports awaiting review. It ranks other members' published, open found reports using similar words in titles and descriptions, location, category, and the number of days between loss and discovery. Candidates must be found on the same day or within the next 30 days. Each suggestion explains why it might match and opens the item listing. Different wording can cause the matcher to miss an item. Follow **Browse found items** to search or filter in Discover. Verified members can choose **Claim / verify ownership** on another member's published, open found item, including a published finder response. Every claim goes to staff review. The two required ownership answers each need 10–1,500 characters after trimming. After staff record the return, the found report and any linked lost report marked returned leave Discover and remain in the owner's **My posts**.
 
 ## Authentication setup
 
@@ -111,7 +111,9 @@ npm run auth:set-role -- admin staff@example.com
 npm run auth:set-role -- member staff@example.com
 ```
 
-Standard sign-in opens `/admin` for verified administrators and `/discover` for members. The server checks the current account role on every dashboard request. The admin dashboard shows pending reports and claims, reserved pickups, completed returns, recent pending reports, and recent staff decisions in the LostLink community. The queue cards and activity links open the relevant work. The **Admin tools** section of the sidebar links to the dashboard and three staff queues.
+Standard sign-in opens `/admin` for verified administrators and `/discover` for members. The server checks the current account role on every dashboard request. The admin dashboard shows pending reports and claims, reserved pickups, completed returns, recent pending reports, and recent staff decisions in the LostLink community. Cards and activity links open the relevant queues or cases. Select **Completed returns** to see fulfilled claims and open their handoff history. The **Admin tools** section of the sidebar links to the dashboard and three staff queues.
+
+The **Rejected claims** dashboard card shows the current rejected count and opens the rejected queue. To correct a rejection, open the case, select **Undo rejection**, and record a reason. Claimants can also reopen their rejected claim in **My claims**, revise the saved answers, and keep or replace proof before selecting **Resubmit claim for review**. Both workflows require a published, open found item and no other active claim by the same claimant for that item. The original claim returns to pending review and the case history records what changed. Resubmissions share the normal submission rate limit.
 
 - **Review reports** at `/admin/reports` lets staff review a report and its attachments, publish it to Discover, or hide it with a reason.
 - **Review claims** at `/admin/claims` lets staff inspect private proof, compare competing requests, and approve or reject a claim. Approval reserves an open found item for one claimant.

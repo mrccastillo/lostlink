@@ -13,7 +13,7 @@ import { adminQueues, type AdminQueue } from "./navigation";
 const community = { organization: "community" } as const;
 const pageSize = 20;
 type Claim = Omit<ClaimInput, "requestId" | "confirmed"> & {
-  _id: string; claimantId: string; organization: string; status: string; createdAt: Date; decisionReason?: string;
+  _id: string; claimantId: string; organization: string; status: string; createdAt: Date; decisionReason?: string; rejectionId?: string; lastResubmissionId?: string;
 };
 type CaseReport = Report & { moderationReason?: string; approvedMedia?: string[]; reservedClaimId?: string };
 type Event = {
@@ -89,7 +89,7 @@ export async function readCase(queue: AdminQueue, id: string, historyCursor?: st
   const db = await staffDatabase("/admin/" + queue + "/" + id);
   const claims = db.collection<Claim>("claims");
   const claim = queue === "reports" ? null : await claims.findOne({ ...community, _id: id }, {
-    projection: { ...claimRow, identifyingDetail: 1, circumstances: 1, additionalContext: 1, attachments: 1, decisionReason: 1 },
+    projection: { ...claimRow, identifyingDetail: 1, circumstances: 1, additionalContext: 1, attachments: 1, decisionReason: 1, rejectionId: 1, lastResubmissionId: 1 },
   });
   if (queue !== "reports" && !claim) notFound();
   const report = await db.collection<CaseReport>("reports").findOne({ ...community, _id: claim?.reportId ?? id, ...(claim ? { type: "found" as const } : {}) }, {

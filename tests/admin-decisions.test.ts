@@ -39,9 +39,9 @@ async function fixture() {
   const item = (type: "found" | "lost" = "found", ownerId = "finder", attachments: string[] = []) =>
     reports.submit({ id: ownerId, emailVerified: true }, { requestId: randomUUID(), type, title: "Canvas bag",
       description: "Small green bag", location: "Library", category: "Bags & accessories", occurredOn: "2020-01-01", attachments });
-  const submit = (reportId: string, id = member.id) => claims.submit({ ...member, id }, {
+  const submit = (reportId: string, id = member.id, attachments: string[] = []) => claims.submit({ ...member, id }, {
     requestId: randomUUID(), reportId, identifyingDetail: "Secret embroidered initials", circumstances: "Last held on the bus",
-    additionalContext: "", attachments: [], confirmed: true,
+    additionalContext: "", attachments, confirmed: true,
   });
   const run = (form: FormData, actor = admin) => applyAdminDecision(db, client, actor, form);
   const published = async () => {
@@ -202,6 +202,104 @@ test("unauthorized actors, foreign cases, and hidden items reject decisions", as
   await db.command({ update: "claims", updates: [{ q: { _id: pending }, u: { $set: { organization: "elsewhere" } } }], bypassDocumentValidation: true });
   await assert.rejects(run(decision("reject", pending, "pending")), /unavailable/);
   assert.equal(await audit.countDocuments({ claimId: pending }), 0);
+});
+
+test("staff can reopen the same rejected claim once per rejection and approve it after review", async () => {
+  const { db, published, submit, run, rows, audit } = await fixture();
+  const reportId = await published();
+  const claimId = await submit(reportId);
+  const firstRejection = decision("reject", claimId, "pending");
+  await run(firstRejection);
+  const firstVersion = String(firstRejection.get("requestId"));
+  const reopen = (rejectionId = firstVersion) => decision("reopen", claimId, "rejected", { rejectionId });
+  await assert.rejects(run(reopen(), member), /administrator access/);
+  await assert.rejects(run(decision("reopen", claimId, "rejected", { rejectionId: firstVersion, reason: " " })), /reason/);
+
+  const attempts = [reopen(), reopen()];
+  const outcomes = await Promise.allSettled(attempts.map(form => run(form)));
+  const winners = attempts.filter((_form, index) => outcomes[index].status === "fulfilled");
+  assert.equal(winners.length, 1);
+  await run(winners[0]);
+  assert.equal(await audit.countDocuments({ action: "claim.reopened", claimId }), 1);
+  assert.equal((await rows.findOne({ _id: reportId }))?.lifecycle, "open");
+
+  const secondRejection = decision("reject", claimId, "pending");
+  await run(secondRejection);
+  await assert.rejects(run(reopen()), /rejection has changed/);
+  await run(reopen(String(secondRejection.get("requestId"))));
+  const claims = db.collection<{ _id: string; reportId: string; identifyingDetail: string; status: string }>("claims");
+  assert.equal(await claims.countDocuments({ reportId }), 1);
+  const reopened = await claims.findOne({ _id: claimId });
+  assert.equal(reopened?.status, "pending");
+  assert.equal(reopened?.identifyingDetail, "Secret embroidered initials");
+  assert.equal(await audit.countDocuments({ action: "claim.rejected", claimId }), 2);
+  assert.equal(await audit.countDocuments({ action: "claim.reopened", from: "rejected", to: "pending", actorId: admin.id, claimId }), 2);
+  assert.ok(!(JSON.stringify(await audit.find({ claimId }).toArray()).includes(reason)));
+  await run(decision("approve", claimId, "pending"));
+  assert.equal((await rows.findOne({ _id: reportId }))?.reservedClaimId, claimId);
+});
+
+test("reopening respects current report availability and the claimant's newer active claim", async () => {
+  const { db, published, submit, run, rows, audit } = await fixture();
+  const reportId = await published();
+  const claimId = await submit(reportId);
+  await run(decision("reject", claimId, "pending"));
+  // Exercise rejected records created before the rejection identifier was introduced.
+  const claims = db.collection<{ _id: string; status: string; rejectionId?: string }>("claims");
+  await claims.updateOne({ _id: claimId }, { $unset: { rejectionId: "" } });
+  const competing = await submit(reportId, "other-claimant");
+  await run(decision("approve", competing, "pending"));
+  await assert.rejects(run(decision("reopen", claimId, "rejected")), /reserved/);
+  await run(decision("cancel", competing, "approved"));
+
+  const newerClaim = await submit(reportId);
+  await assert.rejects(run(decision("reopen", claimId, "rejected")), /already has an active claim/);
+  assert.equal((await claims.findOne({ _id: claimId }))?.status, "rejected");
+  assert.equal((await claims.findOne({ _id: newerClaim }))?.status, "pending");
+  assert.equal(await audit.countDocuments({ action: "claim.reopened" }), 0);
+  await run(decision("reject", newerClaim, "pending"));
+  await run(decision("reopen", claimId, "rejected"));
+  assert.equal((await claims.findOne({ _id: claimId }))?.status, "pending");
+  assert.equal((await rows.findOne({ _id: reportId }))?.lifecycle, "open");
+  await run(decision("reject", claimId, "pending"));
+  const latest = await claims.findOne({ _id: claimId });
+  if (!latest?.rejectionId) assert.fail("Expected the new rejection identifier");
+  await run(decision("hide", reportId, "published"));
+  await assert.rejects(run(decision("reopen", claimId, "rejected", { rejectionId: latest.rejectionId })), /hidden/);
+});
+
+test("the claimant can replace rejected proof in place and staff must review the current version", async () => {
+  const { db, published, submit, run, claims, audit } = await fixture();
+  const reportId = await published();
+  const retained = randomUUID(), excluded = randomUUID(), replacement = randomUUID();
+  const files = db.collection<{ _id: string; ownerId: string; status: string; expiresAt: Date; publicId: string; resourceType: string; format: string }>("media_uploads");
+  await files.insertMany([retained, excluded, replacement].map(id => ({ _id: id, ownerId: member.id, status: "ready", expiresAt: new Date(Date.now() + 60_000), publicId: `test/${id}`, resourceType: "image", format: "png" })));
+  const originalId = await submit(reportId, member.id, [retained, excluded]);
+  const staleApproval = decision("approve", originalId, "pending");
+  const rejection = decision("reject", originalId, "pending");
+  await run(rejection);
+  const rejectionId = String(rejection.get("requestId"));
+  assert.equal((await claims.load(member, reportId))?.revision?.identifyingDetail, "Secret embroidered initials");
+  const outsider = { ...member, id: "someone-else" };
+  assert.equal((await claims.load(outsider, reportId))?.revision, null);
+  const revised = { requestId: randomUUID(), reportId, identifyingDetail: "The inside lining has a patch.", circumstances: "Last held on the bus", additionalContext: "", confirmed: true, attachments: [retained, replacement] };
+  await assert.rejects(claims.resubmit(outsider, revised, originalId, rejectionId), /claim has changed/);
+  await assert.rejects(claims.resubmit(member, revised, originalId, randomUUID()), /claim has changed/);
+  await assert.rejects(claims.resubmit(member, { ...revised, attachments: [randomUUID()] }, originalId, rejectionId), /attachment is unavailable/);
+  assert.equal((await claims.load(member, reportId))?.claim?.status, "rejected");
+  await Promise.all([claims.resubmit(member, revised, originalId, rejectionId), claims.resubmit(member, revised, originalId, rejectionId)]);
+  const current = await claims.load(member, reportId);
+  assert.equal(current?.claim?.id, originalId);
+  assert.equal(current?.claim?.status, "pending");
+  assert.equal(current?.revision, null);
+  const saved = await db.collection<{ _id: string; attachments: string[] }>("claims").findOne({ _id: originalId });
+  assert.deepEqual(saved?.attachments, [retained, replacement]);
+  assert.equal(await db.collection("claim_evidence").countDocuments({ claimId: originalId, ownerId: member.id }), 3);
+  const revisions = await audit.find({ action: "claim.resubmitted", claimId: originalId }).toArray();
+  assert.equal(revisions.length, 1);
+  assert.ok(!JSON.stringify(revisions).includes(revised.identifyingDetail));
+  await assert.rejects(run(staleApproval), /revised their proof/);
+  await run(decision("approve", originalId, "pending", { evidenceVersion: revised.requestId }));
 });
 
 test("audit failure rolls back return, claim, report and receipt; original confirmation can retry", async () => {

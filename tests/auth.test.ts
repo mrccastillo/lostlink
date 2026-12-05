@@ -374,6 +374,8 @@ test(
             { organization: "community", status: "pending", identifyingDetail: "Private answer" },
             { organization: "community", status: "withdrawn" },
             { organization: "other", status: "pending" },
+            { organization: "community", status: "rejected" },
+            { organization: "other", status: "rejected" },
             { organization: "community", status: "approved" },
             { organization: "community", status: "fulfilled" },
             { organization: "other", status: "approved" },
@@ -403,6 +405,7 @@ test(
           assert.ok(overview);
           assert.equal(overview.pendingReports, 11);
           assert.equal(overview.pendingClaims, 1);
+          assert.equal(overview.rejectedClaims, 1);
           assert.equal(overview.reservedPickups, 1);
           assert.equal(overview.completedReturns, 2);
           const claimPath = `/admin/claims/${entityId}`;

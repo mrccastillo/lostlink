@@ -10,6 +10,6 @@ export function pageLink(base: string, values: Record<string, string | undefined
   return query.size ? base + "?" + query : base;
 }
 const formatter = new Intl.DateTimeFormat("en-SG", { timeZone: "Asia/Singapore", dateStyle: "medium", timeStyle: "short" });
-export function CaseTime({ date }: { date: Date }) {
-  return <time dateTime={date.toISOString()}>{formatter.format(date)} SGT</time>;
+export function CaseTime({ date, prefix }: { date: Date; prefix?: string }) {
+  return <time dateTime={date.toISOString()}>{prefix}{formatter.format(date)} SGT</time>;
 }

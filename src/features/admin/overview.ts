@@ -12,6 +12,7 @@ const staffActivity = {
   "report.hidden": { label: "Report hidden", path: "/admin/reports" },
   "claim.approved": { label: "Claim approved", path: "/admin/claims" },
   "claim.rejected": { label: "Claim rejected", path: "/admin/claims" },
+  "claim.reopened": { label: "Claim reopened", path: "/admin/claims" },
   "claim.cancelled": { label: "Reservation cancelled", path: "/admin/claims" },
   "claim.fulfilled": { label: "Return recorded", path: "/admin/claims" },
 } as const;
@@ -49,9 +50,10 @@ export async function readAdminOverview(
   const reports = db.collection<Report>("reports");
   const pending = { ...community, moderation: "pending" } as const;
   const claims = db.collection("claims");
-  const [pendingReports, pendingClaims, reservedPickups, completedReturns, recentActivity, rows] = await Promise.all([
+  const [pendingReports, pendingClaims, rejectedClaims, reservedPickups, completedReturns, recentActivity, rows] = await Promise.all([
     reports.countDocuments(pending),
     claims.countDocuments({ ...community, status: "pending" }),
+    claims.countDocuments({ ...community, status: "rejected" }),
     claims.countDocuments({ ...community, status: "approved" }),
     db.collection("return_events").countDocuments(community),
     readRecentActivity(db),
@@ -64,7 +66,7 @@ export async function readAdminOverview(
 
   const covers = await reportCovers(db, rows, "report");
   const recentReports = rows.map(({ _id, title, type, createdAt, description }) => ({ _id, title, type, createdAt, description, cover: covers.get(_id) ?? null }));
-  return { pendingReports, pendingClaims, recentReports, reservedPickups, completedReturns, recentActivity };
+  return { pendingReports, pendingClaims, rejectedClaims, recentReports, reservedPickups, completedReturns, recentActivity };
 }
 
 export async function ensureAdminOverviewIndexesV1(db: Db) {
